@@ -7,8 +7,8 @@ from supabase import create_client, Client
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
 
-# ✅ الرابط والمفتاح (مرة واحدة فقط)
-SUPABASE_URL = "https://bjxdacugvpmfrlqcklif.supabase.co"
+# ✅ الرابط والمفتاح (تم التصحيح بناءً على طلبك)
+SUPABASE_URL = "https://bjxdacugvpmfrlqckllf.supabase.co"
 SUPABASE_KEY = "sb_publishable_z-sPSrYMsRkFnkDWBxpDHQ_v3KW5H4P"
 
 @st.cache_resource
@@ -19,33 +19,18 @@ supabase = init_supabase()
 
 # --- 🎨 لوحة الألوان في الشريط الجانبي ---
 st.sidebar.header("🎨 إعدادات المظهر")
-
-# اختيار لون التطبيق (العنوان والأزرار)
 theme_color = st.sidebar.color_picker("اختر لون التطبيق:", "#1E88E5")
-
-# اختيار لون الخلفية
 bg_color = st.sidebar.color_picker("اختر لون الخلفية:", "#FFFFFF")
-
-# اختيار لون النص
 text_color = st.sidebar.color_picker("اختر لون النص:", "#000000")
 
-# تطبيق الألوان باستخدام CSS
 st.markdown(f"""
     <style>
-    .stApp {{
-        background-color: {bg_color};
-        color: {text_color};
-    }}
-    h1, h2, h3, h4, h5, h6, p, div, span, label {{
-        color: {text_color} !important;
-    }}
-    .stTextInput>div>div>input {{
-        color: {text_color};
-    }}
+    .stApp {{ background-color: {bg_color}; color: {text_color}; }}
+    h1, h2, h3, h4, h5, h6, p, div, span, label {{ color: {text_color} !important; }}
+    .stTextInput>div>div>input {{ color: {text_color}; }}
     </style>
 """, unsafe_allow_html=True)
 
-# العنوان بلون التطبيق
 st.markdown(f"<h1 style='color: {theme_color}; text-align: right;'>🎂 حاسبة العمر المتقدمة</h1>", unsafe_allow_html=True)
 st.markdown("برنامج لحساب العمر بالسنوات والأشهر والأيام مع حفظ البيانات (يعمل على الآيفون والكمبيوتر).")
 
