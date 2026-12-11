@@ -4,7 +4,7 @@ import calendar
 import pandas as pd
 
 # إعداد الصفحة
-st.set_page_config(page_title="حاسبة العمر", page_icon="🎂", layout="centered")
+st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="centered")
 
 # عنوان التطبيق
 st.title("🎂 حاسبة العمر المتقدمة")
@@ -17,14 +17,15 @@ if 'records' not in st.session_state:
 # --- قسم الإدخال ---
 with st.container():
     st.subheader("إدخال البيانات")
-    col1, col2, col3 = st.columns(3)
+    col1, col2, col3, col4 = st.columns(4)
     with col1:
-        name = st.text_input("اسم الشخص")
+        name = st.text_input("اسم الشخص", key="input_name")
     with col2:
-        year = st.number_input("سنة الميلاد", min_value=1900, max_value=datetime.now().year, value=2000)
+        year = st.number_input("سنة الميلاد", min_value=1900, max_value=datetime.now().year, value=2000, key="input_year")
     with col3:
-        month = st.number_input("الشهر", min_value=1, max_value=12, value=1)
-    day = st.number_input("اليوم", min_value=1, max_value=31, value=1)
+        month = st.number_input("الشهر", min_value=1, max_value=12, value=1, key="input_month")
+    with col4:
+        day = st.number_input("اليوم", min_value=1, max_value=31, value=1, key="input_day")
 
     if st.button("احسب العمر واحفظ", type="primary"):
         if not name.strip():
@@ -71,16 +72,78 @@ st.divider()
 
 # --- قسم السجل ---
 st.subheader("📋 سجل الأشخاص المحفوظين")
+
 if st.session_state.records:
+    # عرض الجدول
     df = pd.DataFrame(st.session_state.records)
     st.dataframe(df, use_container_width=True)
     
-    # خيارات الحذف
-    person_to_delete = st.selectbox("اختر شخصاً لحذفه من السجل:", ["لا شيء"] + [r["الاسم"] for r in st.session_state.records])
-    if st.button("حذف الشخص المحدد", type="secondary"):
-        if person_to_delete != "لا شيء":
-            st.session_state.records = [r for r in st.session_state.records if r["الاسم"] != person_to_delete]
-            st.rerun()
+    # قائمة اختيار الشخص
+    person_names = [r["الاسم"] for r in st.session_state.records]
+    selected_person = st.selectbox("اختر شخصاً للتعديل أو الحذف:", ["لا شيء"] + person_names)
+
+    if selected_person != "لا شيء":
+        # البحث عن بيانات الشخص المحدد
+        person_data = next((r for r in st.session_state.records if r["الاسم"] == selected_person), None)
+        
+        if person_data:
+            st.markdown("### ✏️ تعديل بيانات الشخص المحدد")
+            
+            # خانات التعديل
+            new_name = st.text_input("الاسم الجديد:", value=person_data["الاسم"], key="edit_name")
+            
+            # استخراج السنة والشهر واليوم من التاريخ المحفوظ
+            y, m, d = map(int, person_data["تاريخ الميلاد"].split("-"))
+            
+            col_y, col_m, col_d = st.columns(3)
+            with col_y:
+                new_y = st.number_input("سنة الميلاد الجديدة", min_value=1900, max_value=datetime.now().year, value=y, key="edit_y")
+            with col_m:
+                new_m = st.number_input("الشهر الجديد", min_value=1, max_value=12, value=m, key="edit_m")
+            with col_d:
+                new_d = st.number_input("اليوم الجديد", min_value=1, max_value=31, value=d, key="edit_d")
+            
+            col_edit, col_delete = st.columns(2)
+            
+            # زر التعديل
+            with col_edit:
+                if st.button("💾 حفظ التعديلات", type="primary"):
+                    try:
+                        new_birth = datetime(int(new_y), int(new_m), int(new_d))
+                        today = datetime.now()
+                        
+                        years = today.year - new_birth.year
+                        months = today.month - new_birth.month
+                        days = today.day - new_birth.day
+                        if days < 0:
+                            months -= 1
+                            prev_month = today.month - 1 if today.month > 1 else 12
+                            prev_year = today.year if today.month > 1 else today.year - 1
+                            days += calendar.monthrange(prev_year, prev_month)[1]
+                        if months < 0:
+                            years -= 1
+                            months += 12
+                        
+                        total_days = (today - new_birth).days
+                        
+                        # تحديث البيانات في القائمة
+                        for r in st.session_state.records:
+                            if r["الاسم"] == selected_person:
+                                r["الاسم"] = new_name
+                                r["تاريخ الميلاد"] = f"{new_y}-{new_m:02d}-{new_d:02d}"
+                                r["العمر"] = f"{years} سنة، {months} شهر، {days} يوم"
+                                r["إجمالي الأيام"] = total_days
+                                break
+                        st.success("تم التعديل بنجاح!")
+                        st.rerun()
+                    except ValueError:
+                        st.error("تاريخ غير صحيح")
+            
+            # زر الحذف
+            with col_delete:
+                if st.button("🗑️ حذف الشخص", type="secondary"):
+                    st.session_state.records = [r for r in st.session_state.records if r["الاسم"] != selected_person]
+                    st.rerun()
 else:
     st.info("لا يوجد أشخاص في السجل حالياً. قم بإضافة شخص من الأعلى.")
 
