@@ -2,17 +2,24 @@ import streamlit as st
 from datetime import datetime
 import calendar
 import pandas as pd
+from supabase import create_client, Client
 
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="centered")
 
+# ✅ تم وضع الرابط والمفتاح هنا
+SUPABASE_URL = "https://bjxdacugvpmfrlqcklif.supabase.co"
+SUPABASE_KEY = "sb_publishable_z-sPSrYMsRkFnkDWBxpDHQ_v3KW5H4P"
+
+@st.cache_resource
+def init_supabase():
+    return create_client(SUPABASE_URL, SUPABASE_KEY)
+
+supabase = init_supabase()
+
 # عنوان التطبيق
 st.title("🎂 حاسبة العمر المتقدمة")
 st.markdown("برنامج لحساب العمر بالسنوات والأشهر والأيام مع حفظ البيانات (يعمل على الآيفون والكمبيوتر).")
-
-# تهيئة الجلسة (لحفظ البيانات مؤقتاً أثناء فتح التطبيق)
-if 'records' not in st.session_state:
-    st.session_state.records = []
 
 # --- قسم الإدخال ---
 with st.container():
@@ -38,7 +45,6 @@ with st.container():
                 if birth_date > today:
                     st.error("تاريخ الميلاد لا يمكن أن يكون في المستقبل!")
                 else:
-                    # حساب العمر
                     years = today.year - birth_date.year
                     months = today.month - birth_date.month
                     days = today.day - birth_date.day
@@ -54,17 +60,18 @@ with st.container():
                     
                     total_days = (today - birth_date).days
                     
-                    # حفظ في الجلسة
-                    st.session_state.records.append({
-                        "الاسم": name,
-                        "تاريخ الميلاد": f"{year}-{month:02d}-{day:02d}",
-                        "العمر": f"{years} سنة، {months} شهر، {days} يوم",
-                        "إجمالي الأيام": total_days
-                    })
+                    data = {
+                        "name": name,
+                        "birth_date": f"{year}-{month:02d}-{day:02d}",
+                        "age_years": years,
+                        "age_months": months,
+                        "age_days": days
+                    }
+                    supabase.table("persons").insert(data).execute()
                     
-                    # عرض النتيجة
                     st.success(f"🎂 عمر **{name}**: {years} سنة، {months} شهر، {days} يوم")
                     st.info(f"📅 إجمالي الأيام: {total_days:,} يوم | ⏰ إجمالي الساعات: {total_days * 24:,} ساعة")
+                    st.rerun()
             except ValueError:
                 st.error("الرجاء إدخال تاريخ صحيح.")
 
@@ -72,28 +79,32 @@ st.divider()
 
 # --- قسم السجل ---
 st.subheader("📋 سجل الأشخاص المحفوظين")
+response = supabase.table("persons").select("*").order("id", desc=True).execute()
+records = response.data
 
-if st.session_state.records:
-    # عرض الجدول
-    df = pd.DataFrame(st.session_state.records)
+if records:
+    df_data = []
+    for row in records:
+        df_data.append({
+            "الرقم": row["id"],
+            "الاسم": row["name"],
+            "تاريخ الميلاد": row["birth_date"],
+            "العمر": f"{row['age_years']} سنة، {row['age_months']} شهر، {row['age_days']} يوم"
+        })
+    df = pd.DataFrame(df_data)
     st.dataframe(df, use_container_width=True)
     
-    # قائمة اختيار الشخص
-    person_names = [r["الاسم"] for r in st.session_state.records]
+    person_names = [r["name"] for r in records]
     selected_person = st.selectbox("اختر شخصاً للتعديل أو الحذف:", ["لا شيء"] + person_names)
 
     if selected_person != "لا شيء":
-        # البحث عن بيانات الشخص المحدد
-        person_data = next((r for r in st.session_state.records if r["الاسم"] == selected_person), None)
+        person_data = next((r for r in records if r["name"] == selected_person), None)
         
         if person_data:
             st.markdown("### ✏️ تعديل بيانات الشخص المحدد")
             
-            # خانات التعديل
-            new_name = st.text_input("الاسم الجديد:", value=person_data["الاسم"], key="edit_name")
-            
-            # استخراج السنة والشهر واليوم من التاريخ المحفوظ
-            y, m, d = map(int, person_data["تاريخ الميلاد"].split("-"))
+            new_name = st.text_input("الاسم الجديد:", value=person_data["name"], key="edit_name")
+            y, m, d = map(int, person_data["birth_date"].split("-"))
             
             col_y, col_m, col_d = st.columns(3)
             with col_y:
@@ -105,7 +116,6 @@ if st.session_state.records:
             
             col_edit, col_delete = st.columns(2)
             
-            # زر التعديل
             with col_edit:
                 if st.button("💾 حفظ التعديلات", type="primary"):
                     try:
@@ -124,28 +134,27 @@ if st.session_state.records:
                             years -= 1
                             months += 12
                         
-                        total_days = (today - new_birth).days
+                        new_date_str = f"{new_y}-{new_m:02d}-{new_d:02d}"
                         
-                        # تحديث البيانات في القائمة
-                        for r in st.session_state.records:
-                            if r["الاسم"] == selected_person:
-                                r["الاسم"] = new_name
-                                r["تاريخ الميلاد"] = f"{new_y}-{new_m:02d}-{new_d:02d}"
-                                r["العمر"] = f"{years} سنة، {months} شهر، {days} يوم"
-                                r["إجمالي الأيام"] = total_days
-                                break
+                        update_data = {
+                            "name": new_name,
+                            "birth_date": new_date_str,
+                            "age_years": years,
+                            "age_months": months,
+                            "age_days": days
+                        }
+                        supabase.table("persons").update(update_data).eq("id", person_data["id"]).execute()
+                        
                         st.success("تم التعديل بنجاح!")
                         st.rerun()
                     except ValueError:
                         st.error("تاريخ غير صحيح")
             
-            # زر الحذف
             with col_delete:
                 if st.button("🗑️ حذف الشخص", type="secondary"):
-                    st.session_state.records = [r for r in st.session_state.records if r["الاسم"] != selected_person]
+                    supabase.table("persons").delete().eq("id", person_data["id"]).execute()
                     st.rerun()
 else:
     st.info("لا يوجد أشخاص في السجل حالياً. قم بإضافة شخص من الأعلى.")
 
-# تذييل
 st.caption("تم التطوير بواسطة hassanmardinli21-arch")
