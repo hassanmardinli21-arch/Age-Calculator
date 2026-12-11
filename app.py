@@ -7,7 +7,7 @@ from supabase import create_client, Client
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
 
-# ✅ الرابط والمفتاح
+# ✅ الرابط والمفتاح (مرة واحدة فقط)
 SUPABASE_URL = "https://bjxdacugvpmfrlqcklif.supabase.co"
 SUPABASE_KEY = "sb_publishable_z-sPSrYMsRkFnkDWBxpDHQ_v3KW5H4P"
 
