@@ -3,19 +3,13 @@ from datetime import datetime
 import calendar
 import pandas as pd
 import json
-from streamlit_cookies_manager import EncryptedCookieManager
+from streamlit_local_storage import LocalStorage
 
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
 
-# --- إعداد مدير الكوكيز (لحفظ البيانات محلياً في المتصفح) ---
-cookies = EncryptedCookieManager(
-    prefix="age_calc_",
-    password="MySecretPassword123",  # كلمة سر لتشفير الكوكيز
-)
-
-if not cookies.ready():
-    st.stop()
+# --- إعداد التخزين المحلي للمتصفح ---
+localS = LocalStorage()
 
 # --- قائمة المستخدمين (أضف أصدقاءك هنا) ---
 USERS = {
@@ -24,17 +18,23 @@ USERS = {
     "sara": "456"
 }
 
-# --- تهيئة الجلسة ---
-if 'username' not in st.session_state:
-    if "username" in cookies:
-        st.session_state.username = cookies["username"]
+# --- محاولة قراءة اسم المستخدم من التخزين المحلي ---
+saved_username = localS.getItem("username")
+if saved_username is not None and saved_username != "":
+    st.session_state.username = saved_username
+else:
+    st.session_state.username = None
+
+# --- تهيئة السجلات ---
+if 'records' not in st.session_state:
+    if st.session_state.username:
         data_key = f"data_{st.session_state.username}"
-        if data_key in cookies:
-            st.session_state.records = json.loads(cookies[data_key])
+        data_str = localS.getItem(data_key)
+        if data_str:
+            st.session_state.records = json.loads(data_str)
         else:
             st.session_state.records = []
     else:
-        st.session_state.username = None
         st.session_state.records = []
 
 # --- شاشة الدخول ---
@@ -53,17 +53,17 @@ if st.session_state.username is None:
             if not username.strip() or not password.strip():
                 st.warning("الرجاء إدخال اسم المستخدم وكلمة المرور.")
             else:
-                # التحقق من المستخدم (غير حساس لحالة الأحرف)
                 user_key = username.lower()
                 if user_key in USERS and USERS[user_key] == password:
                     if remember:
-                        cookies["username"] = user_key
-                        cookies.save()
+                        # حفظ اسم المستخدم في التخزين المحلي للمتصفح
+                        localS.setItem("username", user_key)
                     
                     st.session_state.username = user_key
                     data_key = f"data_{user_key}"
-                    if data_key in cookies:
-                        st.session_state.records = json.loads(cookies[data_key])
+                    data_str = localS.getItem(data_key)
+                    if data_str:
+                        st.session_state.records = json.loads(data_str)
                     else:
                         st.session_state.records = []
                     st.rerun()
@@ -75,11 +75,9 @@ if st.session_state.username is None:
 # --- من هنا فصاعداً، المستخدم مسجل الدخول ---
 st.sidebar.success(f"مرحباً {st.session_state.username}")
 
-# زر تسجيل الخروج (يمسح الكوكيز)
+# زر تسجيل الخروج (يمسح التخزين المحلي)
 if st.sidebar.button("تسجيل الخروج"):
-    if "username" in cookies:
-        del cookies["username"]
-        cookies.save()
+    localS.deleteItem("username")
     st.session_state.username = None
     st.session_state.records = []
     st.rerun()
@@ -147,10 +145,9 @@ with st.container():
                         "إجمالي الأيام": total_days
                     })
                     
-                    # حفظ البيانات في الكوكيز
+                    # حفظ البيانات في التخزين المحلي
                     data_key = f"data_{st.session_state.username}"
-                    cookies[data_key] = json.dumps(st.session_state.records)
-                    cookies.save()
+                    localS.setItem(data_key, json.dumps(st.session_state.records))
                     
                     st.success(f"🎂 عمر **{person_name}**: {years} سنة، {months} شهر، {days} يوم")
                     st.info(f"📅 إجمالي الأيام: {total_days:,} يوم | ⏰ إجمالي الساعات: {total_days * 24:,} ساعة")
@@ -218,8 +215,7 @@ if st.session_state.records:
                                 break
                         
                         data_key = f"data_{st.session_state.username}"
-                        cookies[data_key] = json.dumps(st.session_state.records)
-                        cookies.save()
+                        localS.setItem(data_key, json.dumps(st.session_state.records))
                         
                         st.success("تم التعديل بنجاح!")
                         st.rerun()
@@ -230,8 +226,7 @@ if st.session_state.records:
                 if st.button("🗑️ حذف الشخص", type="secondary"):
                     st.session_state.records = [r for r in st.session_state.records if r["الاسم"] != selected_person]
                     data_key = f"data_{st.session_state.username}"
-                    cookies[data_key] = json.dumps(st.session_state.records)
-                    cookies.save()
+                    localS.setItem(data_key, json.dumps(st.session_state.records))
                     st.rerun()
 else:
     st.info("لا يوجد أشخاص في السجل حالياً. قم بإضافة شخص من الأعلى.")
