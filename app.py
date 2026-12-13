@@ -5,6 +5,8 @@ import pandas as pd
 import yaml
 from yaml.loader import SafeLoader
 import streamlit_authenticator as stauth
+import json
+import os
 
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
@@ -20,10 +22,8 @@ authenticator = stauth.Authenticate(
     config['cookie']['expiry_days'],
 )
 
-# --- شاشة تسجيل الدخول (الطريقة الجديدة للإصدار 0.4.2) ---
+# --- شاشة تسجيل الدخول ---
 authenticator.login(location='main')
-
-# قراءة حالة المصادقة من الجلسة
 authentication_status = st.session_state.get('authentication_status')
 name = st.session_state.get('name')
 username = st.session_state.get('username')
@@ -33,13 +33,25 @@ if authentication_status == False:
 elif authentication_status == None:
     st.warning('الرجاء إدخال اسم المستخدم وكلمة المرور')
 elif authentication_status:
-    # بعد تسجيل الدخول بنجاح
     st.sidebar.success(f"مرحباً {name}")
     authenticator.logout('تسجيل الخروج', 'sidebar')
 
-    # --- تهيئة الجلسة (لحفظ البيانات لكل مستخدم) ---
+    # --- دالة تحميل وحفظ البيانات من/إلى ملف JSON ---
+    DATA_FILE = f'data_{username}.json'
+
+    def load_data():
+        if os.path.exists(DATA_FILE):
+            with open(DATA_FILE, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        return []
+
+    def save_data(data):
+        with open(DATA_FILE, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=4)
+
+    # تحميل البيانات عند بدء الجلسة
     if f'records_{username}' not in st.session_state:
-        st.session_state[f'records_{username}'] = []
+        st.session_state[f'records_{username}'] = load_data()
 
     # --- 🎨 لوحة الألوان في الشريط الجانبي ---
     st.sidebar.header("🎨 إعدادات المظهر")
@@ -97,12 +109,16 @@ elif authentication_status:
                         
                         total_days = (today - birth_date).days
                         
+                        # حفظ في الذاكرة
                         st.session_state[f'records_{username}'].append({
                             "الاسم": person_name,
                             "تاريخ الميلاد": f"{year}-{month:02d}-{day:02d}",
                             "العمر": f"{years} سنة، {months} شهر، {days} يوم",
                             "إجمالي الأيام": total_days
                         })
+                        
+                        # حفظ في الملف
+                        save_data(st.session_state[f'records_{username}'])
                         
                         st.success(f"🎂 عمر **{person_name}**: {years} سنة، {months} شهر، {days} يوم")
                         st.info(f"📅 إجمالي الأيام: {total_days:,} يوم | ⏰ إجمالي الساعات: {total_days * 24:,} ساعة")
@@ -168,6 +184,7 @@ elif authentication_status:
                                     r["العمر"] = f"{years} سنة، {months} شهر، {days} يوم"
                                     r["إجمالي الأيام"] = total_days
                                     break
+                            save_data(st.session_state[f'records_{username}'])
                             st.success("تم التعديل بنجاح!")
                             st.rerun()
                         except ValueError:
@@ -176,6 +193,7 @@ elif authentication_status:
                 with col_delete:
                     if st.button("🗑️ حذف الشخص", type="secondary"):
                         st.session_state[f'records_{username}'] = [r for r in st.session_state[f'records_{username}'] if r["الاسم"] != selected_person]
+                        save_data(st.session_state[f'records_{username}'])
                         st.rerun()
     else:
         st.info("لا يوجد أشخاص في السجل حالياً. قم بإضافة شخص من الأعلى.")
