@@ -2,69 +2,67 @@ import streamlit as st
 from datetime import datetime
 import calendar
 import pandas as pd
-import json
-import os
+from supabase import create_client, Client
 from streamlit_cookies_manager import EncryptedCookieManager
 
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
 
-# --- إعداد مدير الكوكيز (لحفظ بيانات الدخول والبيانات في المتصفح) ---
+# ⚠️ ضع هنا الرابط والمفتاح الخاصين بك من Supabase
+SUPABASE_URL = "https://bjxdacugvpmfrlqcklif.supabase.co"
+SUPABASE_KEY = "sb_publishable_z-sPSrYMsRkFnkDWBxpDHQ_v3KW5H4P"
+
+@st.cache_resource
+def init_supabase():
+    return create_client(SUPABASE_URL, SUPABASE_KEY)
+
+supabase = init_supabase()
+
+# --- إعداد مدير الكوكيز (لحفظ بيانات الدخول محلياً في المتصفح) ---
 cookies = EncryptedCookieManager(
     prefix="age_calc_",
-    password="MySecretPassword123",  # كلمة سر لتشفير الكوكيز (لا تشاركها)
+    password="MySecretPassword123",  # كلمة سر لتشفير الكوكيز
 )
 
-# إذا لم يتم تهيئة الكوكيز، ننتظر
 if not cookies.ready():
     st.stop()
 
-# --- دوال إدارة البيانات في المتصفح ---
-def get_user_data(username):
-    cookie_key = f"data_{username}"
-    if cookie_key in cookies:
-        return json.loads(cookies[cookie_key])
-    return []
-
-def save_user_data(username, data):
-    cookie_key = f"data_{username}"
-    cookies[cookie_key] = json.dumps(data)
-    cookies.save()
-
 # --- تهيئة الجلسة ---
 if 'username' not in st.session_state:
-    # محاولة قراءة اسم المستخدم من الكوكيز
+    # محاولة قراءة اسم المستخدم من الكوكيز (إذا كان محفوظاً)
     if "username" in cookies:
         st.session_state.username = cookies["username"]
-        st.session_state.records = get_user_data(st.session_state.username)
+        # تحميل بيانات المستخدم من Supabase
+        response = supabase.table("records").select("*").eq("username", st.session_state.username).execute()
+        st.session_state.records = response.data if response.data else []
     else:
         st.session_state.username = None
         st.session_state.records = []
 
-# --- شاشة الدخول/التسجيل ---
+# --- شاشة الدخول (إذا لم يكن هناك مستخدم محفوظ في الكوكيز) ---
 if st.session_state.username is None:
     st.title("🎂 حاسبة العمر المتقدمة")
-    st.markdown("مرحباً بك! الرجاء إدخال اسمك وكلمة المرور للدخول إلى حسابك الخاص.")
+    st.markdown("مرحباً بك! الرجاء إدخال اسمك للدخول إلى حسابك الخاص.")
     
     with st.form("login_form"):
-        username = st.text_input("اسم المستخدم", key="login_user")
-        password = st.text_input("كلمة المرور", type="password", key="login_pass")
+        username = st.text_input("اسم المستخدم")
         remember = st.checkbox("تذكرني على هذا الجهاز")
         
         submit = st.form_submit_button("دخول", type="primary")
         
         if submit:
-            if not username.strip() or not password.strip():
-                st.warning("الرجاء إدخال اسم المستخدم وكلمة المرور.")
+            if not username.strip():
+                st.warning("الرجاء إدخال اسم المستخدم.")
             else:
-                # حفظ اسم المستخدم وكلمة المرور في الكوكيز (إذا اختار "تذكرني")
+                # حفظ اسم المستخدم في الكوكيز إذا اختار "تذكرني"
                 if remember:
                     cookies["username"] = username
-                    cookies["password"] = password
                     cookies.save()
                 
                 st.session_state.username = username
-                st.session_state.records = get_user_data(username)
+                # تحميل بيانات المستخدم من Supabase
+                response = supabase.table("records").select("*").eq("username", username).execute()
+                st.session_state.records = response.data if response.data else []
                 st.rerun()
     
     st.stop()
@@ -76,9 +74,7 @@ st.sidebar.success(f"مرحباً {st.session_state.username}")
 if st.sidebar.button("تسجيل الخروج"):
     if "username" in cookies:
         del cookies["username"]
-    if "password" in cookies:
-        del cookies["password"]
-    cookies.save()
+        cookies.save()
     st.session_state.username = None
     st.session_state.records = []
     st.rerun()
@@ -139,18 +135,24 @@ with st.container():
                     
                     total_days = (today - birth_date).days
                     
-                    st.session_state.records.append({
-                        "الاسم": person_name,
-                        "تاريخ الميلاد": f"{year}-{month:02d}-{day:02d}",
-                        "العمر": f"{years} سنة، {months} شهر، {days} يوم",
-                        "إجمالي الأيام": total_days
-                    })
+                    new_record = {
+                        "username": st.session_state.username,
+                        "person_name": person_name,
+                        "birth_date": f"{year}-{month:02d}-{day:02d}",
+                        "age": f"{years} سنة، {months} شهر، {days} يوم",
+                        "total_days": total_days
+                    }
+                    supabase.table("records").insert(new_record).execute()
                     
-                    # حفظ البيانات في الكوكيز
-                    save_user_data(st.session_state.username, st.session_state.records)
+                    # تحديث الجلسة من Supabase
+                    response = supabase.table("records").select("*").eq("username", st.session_state.username).execute()
+                    st.session_state.records = response.data if response.data else []
                     
-                    st.success(f"🎂 عمر **{person_name}**: {years} سنة، {months} شهر، {days} يوم")
-                    st.info(f"📅 إجمالي الأيام: {total_days:,} يوم | ⏰ إجمالي الساعات: {total_days * 24:,} ساعة")
+                    # عرض النتيجة في أسطر منفصلة
+                    st.success(f"🎂 عمر **{person_name}**")
+                    st.info(f"📅 العمر: {years} سنة، {months} شهر، {days} يوم")
+                    st.info(f"📊 إجمالي الأيام: {total_days:,} يوم")
+                    st.info(f"⏰ إجمالي الساعات: {total_days * 24:,} ساعة")
                     st.rerun()
             except ValueError:
                 st.error("الرجاء إدخال تاريخ صحيح.")
@@ -162,19 +164,19 @@ st.subheader("📋 سجل الأشخاص المحفوظين")
 
 if st.session_state.records:
     df = pd.DataFrame(st.session_state.records)
-    st.dataframe(df, use_container_width=True)
+    st.dataframe(df[["person_name", "birth_date", "age", "total_days"]], use_container_width=True)
     
-    person_names = [r["الاسم"] for r in st.session_state.records]
+    person_names = [r["person_name"] for r in st.session_state.records]
     selected_person = st.selectbox("اختر شخصاً للتعديل أو الحذف:", ["لا شيء"] + person_names)
 
     if selected_person != "لا شيء":
-        person_data = next((r for r in st.session_state.records if r["الاسم"] == selected_person), None)
+        person_data = next((r for r in st.session_state.records if r["person_name"] == selected_person), None)
         
         if person_data:
             st.markdown("### ✏️ تعديل بيانات الشخص المحدد")
             
-            new_name = st.text_input("الاسم الجديد:", value=person_data["الاسم"], key="edit_name")
-            y, m, d = map(int, person_data["تاريخ الميلاد"].split("-"))
+            new_name = st.text_input("الاسم الجديد:", value=person_data["person_name"], key="edit_name")
+            y, m, d = map(int, person_data["birth_date"].split("-"))
             
             col_y, col_m, col_d = st.columns(3)
             with col_y:
@@ -206,14 +208,18 @@ if st.session_state.records:
                         
                         total_days = (today - new_birth).days
                         
-                        for r in st.session_state.records:
-                            if r["الاسم"] == selected_person:
-                                r["الاسم"] = new_name
-                                r["تاريخ الميلاد"] = f"{new_y}-{new_m:02d}-{new_d:02d}"
-                                r["العمر"] = f"{years} سنة، {months} شهر، {days} يوم"
-                                r["إجمالي الأيام"] = total_days
-                                break
-                        save_user_data(st.session_state.username, st.session_state.records)
+                        update_data = {
+                            "person_name": new_name,
+                            "birth_date": f"{new_y}-{new_m:02d}-{new_d:02d}",
+                            "age": f"{years} سنة، {months} شهر، {days} يوم",
+                            "total_days": total_days
+                        }
+                        supabase.table("records").update(update_data).eq("id", person_data["id"]).execute()
+                        
+                        # تحديث الجلسة من Supabase
+                        response = supabase.table("records").select("*").eq("username", st.session_state.username).execute()
+                        st.session_state.records = response.data if response.data else []
+                        
                         st.success("تم التعديل بنجاح!")
                         st.rerun()
                     except ValueError:
@@ -221,8 +227,10 @@ if st.session_state.records:
             
             with col_delete:
                 if st.button("🗑️ حذف الشخص", type="secondary"):
-                    st.session_state.records = [r for r in st.session_state.records if r["الاسم"] != selected_person]
-                    save_user_data(st.session_state.username, st.session_state.records)
+                    supabase.table("records").delete().eq("id", person_data["id"]).execute()
+                    # تحديث الجلسة من Supabase
+                    response = supabase.table("records").select("*").eq("username", st.session_state.username).execute()
+                    st.session_state.records = response.data if response.data else []
                     st.rerun()
 else:
     st.info("لا يوجد أشخاص في السجل حالياً. قم بإضافة شخص من الأعلى.")
