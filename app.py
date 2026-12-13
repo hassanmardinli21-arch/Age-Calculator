@@ -3,39 +3,62 @@ from datetime import datetime
 import calendar
 import pandas as pd
 import json
-from streamlit_local_storage import LocalStorage
+from streamlit_js import st_js_blocking
 
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
 
-# --- إعداد التخزين المحلي للمتصفح ---
-localS = LocalStorage()
+# --- دوال التخزين المحلي المتزامنة (Blocking) ---
+# هذه الدوال تجبر بايثون على الانتظار حتى يرد المتصفح بالقيمة
+def get_local_storage(key):
+    try:
+        # نستخدم JSON.parse لتحويل النص إلى كائن جافاسكريبت
+        result = st_js_blocking(f"return localStorage.getItem('{key}');")
+        if result:
+            return json.loads(result)
+        return None
+    except Exception:
+        return None
 
-# --- قائمة المستخدمين (أضف أصدقاءك هنا) ---
+def set_local_storage(key, value):
+    try:
+        json_value = json.dumps(value)
+        # نستخدم JSON.stringify لتحويل الكائن إلى نص قبل الحفظ
+        st_js_blocking(f"localStorage.setItem('{key}', JSON.stringify({json_value}));")
+    except Exception:
+        pass
+
+def delete_local_storage(key):
+    try:
+        st_js_blocking(f"localStorage.removeItem('{key}');")
+    except Exception:
+        pass
+
+# --- قائمة المستخدمين ---
 USERS = {
     "hassan": "123456",
     "ahmed": "123",
     "sara": "456"
 }
 
-# --- محاولة قراءة اسم المستخدم من التخزين المحلي ---
-saved_username = localS.getItem("username")
-if saved_username is not None and saved_username != "":
-    st.session_state.username = saved_username
-else:
+# --- تهيئة المتغيرات في الجلسة ---
+if "username" not in st.session_state:
     st.session_state.username = None
+if "records" not in st.session_state:
+    st.session_state.records = []
 
-# --- تهيئة السجلات ---
-if 'records' not in st.session_state:
-    if st.session_state.username:
-        data_key = f"data_{st.session_state.username}"
-        data_str = localS.getItem(data_key)
-        if data_str:
-            st.session_state.records = json.loads(data_str)
-        else:
-            st.session_state.records = []
-    else:
-        st.session_state.records = []
+# --- محاولة قراءة اسم المستخدم من التخزين المحلي (تحدث مرة واحدة عند التحميل) ---
+if "app_initialized" not in st.session_state:
+    saved_username = get_local_storage("username")
+    if saved_username:
+        st.session_state.username = saved_username
+        # تحميل سجلات المستخدم المحفوظة
+        data_key = f"data_{saved_username}"
+        saved_records = get_local_storage(data_key)
+        if saved_records:
+            st.session_state.records = saved_records
+    st.session_state.app_initialized = True
+    st.rerun() # إعادة تشغيل سريعة لتطبيق الحالة الجديدة
 
 # --- شاشة الدخول ---
 if st.session_state.username is None:
@@ -55,17 +78,19 @@ if st.session_state.username is None:
             else:
                 user_key = username.lower()
                 if user_key in USERS and USERS[user_key] == password:
-                    if remember:
-                        # حفظ اسم المستخدم في التخزين المحلي للمتصفح
-                        localS.setItem("username", user_key)
-                    
                     st.session_state.username = user_key
+                    
+                    # تحميل البيانات القديمة إن وجدت
                     data_key = f"data_{user_key}"
-                    data_str = localS.getItem(data_key)
-                    if data_str:
-                        st.session_state.records = json.loads(data_str)
+                    saved_records = get_local_storage(data_key)
+                    if saved_records:
+                        st.session_state.records = saved_records
                     else:
                         st.session_state.records = []
+                    
+                    if remember:
+                        set_local_storage("username", user_key)
+                    
                     st.rerun()
                 else:
                     st.error("اسم المستخدم أو كلمة المرور غير صحيحة.")
@@ -75,11 +100,12 @@ if st.session_state.username is None:
 # --- من هنا فصاعداً، المستخدم مسجل الدخول ---
 st.sidebar.success(f"مرحباً {st.session_state.username}")
 
-# زر تسجيل الخروج (يمسح التخزين المحلي)
+# زر تسجيل الخروج
 if st.sidebar.button("تسجيل الخروج"):
-    localS.deleteItem("username")
+    delete_local_storage("username")
     st.session_state.username = None
     st.session_state.records = []
+    st.session_state.app_initialized = False # إعادة تهيئة عند الخروج
     st.rerun()
 
 # --- 🎨 لوحة الألوان في الشريط الجانبي ---
@@ -147,7 +173,7 @@ with st.container():
                     
                     # حفظ البيانات في التخزين المحلي
                     data_key = f"data_{st.session_state.username}"
-                    localS.setItem(data_key, json.dumps(st.session_state.records))
+                    set_local_storage(data_key, st.session_state.records)
                     
                     st.success(f"🎂 عمر **{person_name}**: {years} سنة، {months} شهر، {days} يوم")
                     st.info(f"📅 إجمالي الأيام: {total_days:,} يوم | ⏰ إجمالي الساعات: {total_days * 24:,} ساعة")
@@ -215,7 +241,7 @@ if st.session_state.records:
                                 break
                         
                         data_key = f"data_{st.session_state.username}"
-                        localS.setItem(data_key, json.dumps(st.session_state.records))
+                        set_local_storage(data_key, st.session_state.records)
                         
                         st.success("تم التعديل بنجاح!")
                         st.rerun()
@@ -226,7 +252,7 @@ if st.session_state.records:
                 if st.button("🗑️ حذف الشخص", type="secondary"):
                     st.session_state.records = [r for r in st.session_state.records if r["الاسم"] != selected_person]
                     data_key = f"data_{st.session_state.username}"
-                    localS.setItem(data_key, json.dumps(st.session_state.records))
+                    set_local_storage(data_key, st.session_state.records)
                     st.rerun()
 else:
     st.info("لا يوجد أشخاص في السجل حالياً. قم بإضافة شخص من الأعلى.")
