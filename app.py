@@ -32,20 +32,16 @@ cookies = EncryptedCookieManager(
 if not cookies.ready():
     st.stop()
 
-# --- دوال المصادقة (التحقق من كلمة المرور) ---
+# --- دالة التحقق من المستخدم (كلمة المرور) ---
 def verify_user(username, password):
-    try:
-        # للتبسيط، سنستخدم كلمة مرور مخزنة في الكود أو نربطها بـ Supabase
-        # هنا نستخدم كلمة مرور ثابتة لكل مستخدم (لتجنب تعقيد قاعدة البيانات)
-        # يمكنك تغييرها لكل صديق
-        users_passwords = {
-            "ahmed": "123",
-            "sara": "456",
-            "hassan": "123456"
-        }
-        return users_passwords.get(username) == password
-    except:
-        return False
+    users_passwords = {
+        "ahmed": "123",
+        "sara": "456",
+        "hassan": "123456",
+        "Hassan": "123456"
+    }
+    # تحويل اسم المستخدم إلى أحرف صغيرة للمقارنة (لتجنب مشكلة الحالة)
+    return users_passwords.get(username.lower()) == password
 
 # --- تهيئة الجلسة ---
 if 'username' not in st.session_state:
@@ -59,7 +55,7 @@ if 'username' not in st.session_state:
         st.session_state.username = None
         st.session_state.records = []
 
-# --- شاشة الدخول (إذا لم يكن هناك مستخدم محفوظ في الكوكيز) ---
+# --- شاشة الدخول ---
 if st.session_state.username is None:
     st.title("🎂 حاسبة العمر المتقدمة")
     st.markdown("مرحباً بك! الرجاء إدخال اسمك وكلمة المرور للدخول.")
