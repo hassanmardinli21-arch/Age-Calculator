@@ -20,8 +20,14 @@ authenticator = stauth.Authenticate(
     config['cookie']['expiry_days'],
 )
 
-# --- شاشة تسجيل الدخول ---
-name, authentication_status, username = authenticator.login(location='main', fields={'Form name': 'تسجيل الدخول'})
+# --- شاشة تسجيل الدخول (الطريقة الجديدة للإصدار 0.4.2) ---
+authenticator.login(location='main')
+
+# قراءة حالة المصادقة من الجلسة
+authentication_status = st.session_state.get('authentication_status')
+name = st.session_state.get('name')
+username = st.session_state.get('username')
+
 if authentication_status == False:
     st.error('اسم المستخدم أو كلمة المرور غير صحيحة')
 elif authentication_status == None:
@@ -91,7 +97,6 @@ elif authentication_status:
                         
                         total_days = (today - birth_date).days
                         
-                        # حفظ في الذاكرة الخاصة بالمستخدم
                         st.session_state[f'records_{username}'].append({
                             "الاسم": person_name,
                             "تاريخ الميلاد": f"{year}-{month:02d}-{day:02d}",
