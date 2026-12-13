@@ -4,14 +4,17 @@ import calendar
 import pandas as pd
 import sqlite3
 import json
+import os
 
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
 
-# --- إعداد قاعدة البيانات ---
-# سيتم إنشاء ملف اسمه age_data.db في نفس مجلد التطبيق
+# --- إعداد مسار قاعدة البيانات ليكون دائماً على Streamlit Cloud ---
+# استخدام مجلد /tmp يمنع مسح البيانات عند إعادة تشغيل التطبيق
+DB_PATH = "/tmp/age_data.db" if os.path.exists("/tmp") else "age_data.db"
+
 def init_db():
-    conn = sqlite3.connect('age_data.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     # جدول المستخدمين
     c.execute('''CREATE TABLE IF NOT EXISTS users
@@ -24,12 +27,6 @@ def init_db():
                   birth_date TEXT,
                   age TEXT,
                   total_days INTEGER)''')
-    # إضافة مستخدم افتراضي إذا كان الجدول فارغاً
-    c.execute("SELECT COUNT(*) FROM users")
-    if c.fetchone()[0] == 0:
-        c.execute("INSERT INTO users VALUES ('hassan', '123456')")
-        c.execute("INSERT INTO users VALUES ('ahmed', '123')")
-        c.execute("INSERT INTO users VALUES ('sara', '456')")
     conn.commit()
     conn.close()
 
@@ -37,15 +34,27 @@ init_db()
 
 # --- دوال التعامل مع قاعدة البيانات ---
 def check_user(username, password):
-    conn = sqlite3.connect('age_data.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("SELECT * FROM users WHERE username=? AND password=?", (username, password))
     user = c.fetchone()
     conn.close()
     return user is not None
 
+def add_user(username, password):
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    try:
+        c.execute("INSERT INTO users VALUES (?, ?)", (username, password))
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        return False
+    finally:
+        conn.close()
+
 def get_user_records(username):
-    conn = sqlite3.connect('age_data.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("SELECT id, person_name, birth_date, age, total_days FROM records WHERE username=?", (username,))
     rows = c.fetchall()
@@ -53,7 +62,7 @@ def get_user_records(username):
     return [{"id": r[0], "الاسم": r[1], "تاريخ الميلاد": r[2], "العمر": r[3], "إجمالي الأيام": r[4]} for r in rows]
 
 def add_record(username, person_name, birth_date, age, total_days):
-    conn = sqlite3.connect('age_data.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("INSERT INTO records (username, person_name, birth_date, age, total_days) VALUES (?, ?, ?, ?, ?)",
               (username, person_name, birth_date, age, total_days))
@@ -61,7 +70,7 @@ def add_record(username, person_name, birth_date, age, total_days):
     conn.close()
 
 def update_record(record_id, new_name, new_birth_date, new_age, new_total_days):
-    conn = sqlite3.connect('age_data.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("UPDATE records SET person_name=?, birth_date=?, age=?, total_days=? WHERE id=?",
               (new_name, new_birth_date, new_age, new_total_days, record_id))
@@ -69,7 +78,7 @@ def update_record(record_id, new_name, new_birth_date, new_age, new_total_days):
     conn.close()
 
 def delete_record(record_id):
-    conn = sqlite3.connect('age_data.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
     c.execute("DELETE FROM records WHERE id=?", (record_id,))
     conn.commit()
@@ -81,27 +90,50 @@ if "username" not in st.session_state:
 if "records" not in st.session_state:
     st.session_state.records = []
 
-# --- شاشة الدخول ---
+# --- شاشة الدخول والتسجيل ---
 if st.session_state.username is None:
     st.title("🎂 حاسبة العمر المتقدمة")
-    st.markdown("مرحباً بك! الرجاء إدخال اسمك وكلمة المرور للدخول.")
     
-    with st.form("login_form"):
-        username = st.text_input("اسم المستخدم")
-        password = st.text_input("كلمة المرور", type="password")
-        submit = st.form_submit_button("دخول", type="primary")
-        
-        if submit:
-            if not username.strip() or not password.strip():
-                st.warning("الرجاء إدخال اسم المستخدم وكلمة المرور.")
-            else:
-                user_key = username.lower()
-                if check_user(user_key, password):
-                    st.session_state.username = user_key
-                    st.session_state.records = get_user_records(user_key)
-                    st.rerun()
+    tab1, tab2 = st.tabs(["🔑 تسجيل الدخول", "📝 إنشاء حساب جديد"])
+    
+    with tab1:
+        st.markdown("مرحباً بك! الرجاء إدخال اسمك وكلمة المرور للدخول.")
+        with st.form("login_form"):
+            username = st.text_input("اسم المستخدم", key="login_user")
+            password = st.text_input("كلمة المرور", type="password", key="login_pass")
+            submit = st.form_submit_button("دخول", type="primary")
+            
+            if submit:
+                if not username.strip() or not password.strip():
+                    st.warning("الرجاء إدخال اسم المستخدم وكلمة المرور.")
                 else:
-                    st.error("اسم المستخدم أو كلمة المرور غير صحيحة.")
+                    user_key = username.lower()
+                    if check_user(user_key, password):
+                        st.session_state.username = user_key
+                        st.session_state.records = get_user_records(user_key)
+                        st.rerun()
+                    else:
+                        st.error("اسم المستخدم أو كلمة المرور غير صحيحة.")
+    
+    with tab2:
+        st.markdown("أنشئ حساباً جديداً للبدء.")
+        with st.form("register_form"):
+            new_username = st.text_input("اسم المستخدم الجديد", key="reg_user")
+            new_password = st.text_input("كلمة المرور الجديدة", type="password", key="reg_pass")
+            confirm_password = st.text_input("تأكيد كلمة المرور", type="password", key="reg_confirm")
+            register_submit = st.form_submit_button("إنشاء حساب", type="primary")
+            
+            if register_submit:
+                if not new_username.strip() or not new_password.strip():
+                    st.warning("الرجاء إدخال جميع الحقول.")
+                elif new_password != confirm_password:
+                    st.error("كلمتا المرور غير متطابقتين.")
+                else:
+                    user_key = new_username.lower()
+                    if add_user(user_key, new_password):
+                        st.success("تم إنشاء الحساب بنجاح! يمكنك الآن تسجيل الدخول من التبويب الأول.")
+                    else:
+                        st.error("اسم المستخدم موجود مسبقاً، الرجاء اختيار اسم آخر.")
     
     st.stop()
 
