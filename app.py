@@ -17,9 +17,7 @@ cookies = EncryptedCookieManager(
 if not cookies.ready():
     st.stop()
 
-# --- قائمة المستخدمين المسجلين (لتخزين كلمات المرور) ---
-# يمكنك إضافة أصدقائك هنا. أو حفظها في الكوكيز (أكثر تعقيداً)
-# للتبسيط، سنستخدم هذه القائمة
+# --- قائمة المستخدمين (أضف أصدقاءك هنا) ---
 USERS = {
     "hassan": "123456",
     "ahmed": "123",
@@ -55,7 +53,7 @@ if st.session_state.username is None:
             if not username.strip() or not password.strip():
                 st.warning("الرجاء إدخال اسم المستخدم وكلمة المرور.")
             else:
-                # تحويل اسم المستخدم إلى أحرف صغيرة للمقارنة
+                # التحقق من المستخدم (غير حساس لحالة الأحرف)
                 user_key = username.lower()
                 if user_key in USERS and USERS[user_key] == password:
                     if remember:
