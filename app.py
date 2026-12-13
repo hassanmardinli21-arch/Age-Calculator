@@ -21,8 +21,7 @@ authenticator = stauth.Authenticate(
 )
 
 # --- شاشة تسجيل الدخول ---
-name, authentication_status, username = authenticator.login()
-
+name, authentication_status, username = authenticator.login(location='main', fields={'Form name': 'تسجيل الدخول'})
 if authentication_status == False:
     st.error('اسم المستخدم أو كلمة المرور غير صحيحة')
 elif authentication_status == None:
