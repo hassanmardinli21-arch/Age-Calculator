@@ -3,7 +3,12 @@ from datetime import datetime
 import calendar
 import pandas as pd
 from supabase import create_client, Client
+
+# --- إصلاح توافق مكتبة الكوكيز مع Streamlit الحديث ---
+if hasattr(st, "cache"):
+    st.cache = st.cache_data
 from streamlit_cookies_manager import EncryptedCookieManager
+# -----------------------------------------------------
 
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
@@ -27,6 +32,21 @@ cookies = EncryptedCookieManager(
 if not cookies.ready():
     st.stop()
 
+# --- دوال المصادقة (التحقق من كلمة المرور) ---
+def verify_user(username, password):
+    try:
+        # للتبسيط، سنستخدم كلمة مرور مخزنة في الكود أو نربطها بـ Supabase
+        # هنا نستخدم كلمة مرور ثابتة لكل مستخدم (لتجنب تعقيد قاعدة البيانات)
+        # يمكنك تغييرها لكل صديق
+        users_passwords = {
+            "ahmed": "123",
+            "sara": "456",
+            "hassan": "123456"
+        }
+        return users_passwords.get(username) == password
+    except:
+        return False
+
 # --- تهيئة الجلسة ---
 if 'username' not in st.session_state:
     # محاولة قراءة اسم المستخدم من الكوكيز (إذا كان محفوظاً)
@@ -42,18 +62,19 @@ if 'username' not in st.session_state:
 # --- شاشة الدخول (إذا لم يكن هناك مستخدم محفوظ في الكوكيز) ---
 if st.session_state.username is None:
     st.title("🎂 حاسبة العمر المتقدمة")
-    st.markdown("مرحباً بك! الرجاء إدخال اسمك للدخول إلى حسابك الخاص.")
+    st.markdown("مرحباً بك! الرجاء إدخال اسمك وكلمة المرور للدخول.")
     
     with st.form("login_form"):
         username = st.text_input("اسم المستخدم")
+        password = st.text_input("كلمة المرور", type="password")
         remember = st.checkbox("تذكرني على هذا الجهاز")
         
         submit = st.form_submit_button("دخول", type="primary")
         
         if submit:
-            if not username.strip():
-                st.warning("الرجاء إدخال اسم المستخدم.")
-            else:
+            if not username.strip() or not password.strip():
+                st.warning("الرجاء إدخال اسم المستخدم وكلمة المرور.")
+            elif verify_user(username, password):
                 # حفظ اسم المستخدم في الكوكيز إذا اختار "تذكرني"
                 if remember:
                     cookies["username"] = username
@@ -64,6 +85,8 @@ if st.session_state.username is None:
                 response = supabase.table("records").select("*").eq("username", username).execute()
                 st.session_state.records = response.data if response.data else []
                 st.rerun()
+            else:
+                st.error("اسم المستخدم أو كلمة المرور غير صحيحة.")
     
     st.stop()
 
