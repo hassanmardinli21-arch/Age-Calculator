@@ -13,17 +13,39 @@ if 'records' not in st.session_state:
 # --- 🎨 لوحة الألوان في الشريط الجانبي ---
 st.sidebar.header("🎨 إعدادات المظهر")
 theme_color = st.sidebar.color_picker("اختر لون التطبيق:", "#1E88E5")
-bg_color = st.sidebar.color_picker("اختر لون الخلفية:", "#FFFFFF")
+bg_color = st.sidebar.color_picker("اختر لون الخلفية:", "#D2B48C") # اللون السمني الافتراضي
 text_color = st.sidebar.color_picker("اختر لون النص:", "#000000")
 
+# تطبيق الألوان باستخدام CSS (مع تغيير الخلفية البيضاء للجداول والأزرار)
 st.markdown(f"""
     <style>
-    .stApp {{ background-color: {bg_color}; color: {text_color}; }}
-    h1, h2, h3, h4, h5, h6, p, div, span, label {{ color: {text_color} !important; }}
-    .stTextInput>div>div>input {{ color: {text_color}; }}
+    /* الخلفية العامة */
+    .stApp {{
+        background-color: {bg_color};
+        color: {text_color};
+    }}
+    /* لون النصوص */
+    h1, h2, h3, h4, h5, h6, p, div, span, label {{
+        color: {text_color} !important;
+    }}
+    /* لون خلفية الجداول (dataframe) */
+    .stDataFrame {{
+        background-color: #FFF8DC; /* لون كريمي فاتح للجداول */
+    }}
+    /* لون خلفية الأزرار */
+    .stButton>button {{
+        background-color: {theme_color};
+        color: white;
+    }}
+    /* لون خلفية المربعات النصية */
+    .stTextInput>div>div>input {{
+        color: {text_color};
+        background-color: #FFF8DC;
+    }}
     </style>
 """, unsafe_allow_html=True)
 
+# العنوان بلون التطبيق
 st.markdown(f"<h1 style='color: {theme_color}; text-align: right;'>🎂 حاسبة العمر المتقدمة</h1>", unsafe_allow_html=True)
 st.markdown("برنامج لحساب العمر بالسنوات والأشهر والأيام (يعمل على الآيفون والكمبيوتر).")
 
@@ -74,6 +96,7 @@ with st.container():
                         "إجمالي الأيام": total_days
                     })
                     
+                    # عرض النتيجة (باستخدام st.markdown مع تغليف للخط)
                     st.success(f"🎂 عمر **{name}**: {years} سنة، {months} شهر، {days} يوم")
                     st.info(f"📅 إجمالي الأيام: {total_days:,} يوم | ⏰ إجمالي الساعات: {total_days * 24:,} ساعة")
                     st.rerun()
@@ -86,9 +109,11 @@ st.divider()
 st.subheader("📋 سجل الأشخاص المحفوظين")
 
 if st.session_state.records:
+    # عرض الجدول
     df = pd.DataFrame(st.session_state.records)
     st.dataframe(df, use_container_width=True)
     
+    # قائمة اختيار الشخص
     person_names = [r["الاسم"] for r in st.session_state.records]
     selected_person = st.selectbox("اختر شخصاً للتعديل أو الحذف:", ["لا شيء"] + person_names)
 
