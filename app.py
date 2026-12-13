@@ -2,47 +2,84 @@ import streamlit as st
 from datetime import datetime
 import calendar
 import pandas as pd
+import sqlite3
 import json
-from streamlit_cookies_manager import EncryptedCookieManager
 
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
 
-# --- إعداد مدير الكوكيز (للدخول التلقائي وحفظ البيانات) ---
-# يجب أن يكون المفتاح سرياً وطويلاً
-cookies = EncryptedCookieManager(
-    prefix="age_calc_",
-    password="Hassan_Super_Secret_Password_123!@#"
-)
+# --- إعداد قاعدة البيانات ---
+# سيتم إنشاء ملف اسمه age_data.db في نفس مجلد التطبيق
+def init_db():
+    conn = sqlite3.connect('age_data.db')
+    c = conn.cursor()
+    # جدول المستخدمين
+    c.execute('''CREATE TABLE IF NOT EXISTS users
+                 (username TEXT PRIMARY KEY, password TEXT)''')
+    # جدول السجلات
+    c.execute('''CREATE TABLE IF NOT EXISTS records
+                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  username TEXT,
+                  person_name TEXT,
+                  birth_date TEXT,
+                  age TEXT,
+                  total_days INTEGER)''')
+    # إضافة مستخدم افتراضي إذا كان الجدول فارغاً
+    c.execute("SELECT COUNT(*) FROM users")
+    if c.fetchone()[0] == 0:
+        c.execute("INSERT INTO users VALUES ('hassan', '123456')")
+        c.execute("INSERT INTO users VALUES ('ahmed', '123')")
+        c.execute("INSERT INTO users VALUES ('sara', '456')")
+    conn.commit()
+    conn.close()
 
-if not cookies.ready():
-    st.stop()
+init_db()
 
-# --- قائمة المستخدمين ---
-USERS = {
-    "hassan": "123456",
-    "ahmed": "123",
-    "sara": "456"
-}
+# --- دوال التعامل مع قاعدة البيانات ---
+def check_user(username, password):
+    conn = sqlite3.connect('age_data.db')
+    c = conn.cursor()
+    c.execute("SELECT * FROM users WHERE username=? AND password=?", (username, password))
+    user = c.fetchone()
+    conn.close()
+    return user is not None
 
-# --- تهيئة المتغيرات في الجلسة ---
+def get_user_records(username):
+    conn = sqlite3.connect('age_data.db')
+    c = conn.cursor()
+    c.execute("SELECT id, person_name, birth_date, age, total_days FROM records WHERE username=?", (username,))
+    rows = c.fetchall()
+    conn.close()
+    return [{"id": r[0], "الاسم": r[1], "تاريخ الميلاد": r[2], "العمر": r[3], "إجمالي الأيام": r[4]} for r in rows]
+
+def add_record(username, person_name, birth_date, age, total_days):
+    conn = sqlite3.connect('age_data.db')
+    c = conn.cursor()
+    c.execute("INSERT INTO records (username, person_name, birth_date, age, total_days) VALUES (?, ?, ?, ?, ?)",
+              (username, person_name, birth_date, age, total_days))
+    conn.commit()
+    conn.close()
+
+def update_record(record_id, new_name, new_birth_date, new_age, new_total_days):
+    conn = sqlite3.connect('age_data.db')
+    c = conn.cursor()
+    c.execute("UPDATE records SET person_name=?, birth_date=?, age=?, total_days=? WHERE id=?",
+              (new_name, new_birth_date, new_age, new_total_days, record_id))
+    conn.commit()
+    conn.close()
+
+def delete_record(record_id):
+    conn = sqlite3.connect('age_data.db')
+    c = conn.cursor()
+    c.execute("DELETE FROM records WHERE id=?", (record_id,))
+    conn.commit()
+    conn.close()
+
+# --- تهيئة الجلسة ---
 if "username" not in st.session_state:
     st.session_state.username = None
 if "records" not in st.session_state:
     st.session_state.records = []
-
-# --- محاولة استعادة الجلسة من الكوكيز عند بدء التشغيل ---
-if st.session_state.username is None:
-    saved_user = cookies.get("username")
-    if saved_user:
-        st.session_state.username = saved_user
-        # استعادة السجلات
-        saved_records = cookies.get("records")
-        if saved_records:
-            try:
-                st.session_state.records = json.loads(saved_records)
-            except:
-                st.session_state.records = []
 
 # --- شاشة الدخول ---
 if st.session_state.username is None:
@@ -52,8 +89,6 @@ if st.session_state.username is None:
     with st.form("login_form"):
         username = st.text_input("اسم المستخدم")
         password = st.text_input("كلمة المرور", type="password")
-        remember = st.checkbox("تذكرني على هذا الجهاز")
-        
         submit = st.form_submit_button("دخول", type="primary")
         
         if submit:
@@ -61,16 +96,9 @@ if st.session_state.username is None:
                 st.warning("الرجاء إدخال اسم المستخدم وكلمة المرور.")
             else:
                 user_key = username.lower()
-                if user_key in USERS and USERS[user_key] == password:
+                if check_user(user_key, password):
                     st.session_state.username = user_key
-                    
-                    # حفظ في الكوكيز إذا اختار "تذكرني"
-                    if remember:
-                        cookies["username"] = user_key
-                        # لا توجد سجلات قديمة عند أول دخول
-                        cookies["records"] = json.dumps([])
-                        cookies.save()
-                    
+                    st.session_state.records = get_user_records(user_key)
                     st.rerun()
                 else:
                     st.error("اسم المستخدم أو كلمة المرور غير صحيحة.")
@@ -80,11 +108,8 @@ if st.session_state.username is None:
 # --- من هنا فصاعداً، المستخدم مسجل الدخول ---
 st.sidebar.success(f"مرحباً {st.session_state.username}")
 
-# زر تسجيل الخروج (يمسح الكوكيز)
+# زر تسجيل الخروج
 if st.sidebar.button("تسجيل الخروج"):
-    cookies["username"] = ""
-    cookies["records"] = ""
-    cookies.save()
     st.session_state.username = None
     st.session_state.records = []
     st.rerun()
@@ -144,19 +169,16 @@ with st.container():
                         months += 12
                     
                     total_days = (today - birth_date).days
+                    age_str = f"{years} سنة، {months} شهر، {days} يوم"
+                    birth_date_str = f"{year}-{month:02d}-{day:02d}"
                     
-                    st.session_state.records.append({
-                        "الاسم": person_name,
-                        "تاريخ الميلاد": f"{year}-{month:02d}-{day:02d}",
-                        "العمر": f"{years} سنة، {months} شهر، {days} يوم",
-                        "إجمالي الأيام": total_days
-                    })
+                    # حفظ في قاعدة البيانات
+                    add_record(st.session_state.username, person_name, birth_date_str, age_str, total_days)
                     
-                    # حفظ البيانات في الكوكيز
-                    cookies["records"] = json.dumps(st.session_state.records)
-                    cookies.save()
+                    # تحديث القائمة في الجلسة
+                    st.session_state.records = get_user_records(st.session_state.username)
                     
-                    st.success(f"🎂 عمر **{person_name}**: {years} سنة، {months} شهر، {days} يوم")
+                    st.success(f"🎂 عمر **{person_name}**: {age_str}")
                     st.info(f"📅 إجمالي الأيام: {total_days:,} يوم | ⏰ إجمالي الساعات: {total_days * 24:,} ساعة")
                     st.rerun()
             except ValueError:
@@ -169,13 +191,16 @@ st.subheader("📋 سجل الأشخاص المحفوظين")
 
 if st.session_state.records:
     df = pd.DataFrame(st.session_state.records)
-    st.dataframe(df, use_container_width=True)
+    # إخفاء عمود id من العرض
+    st.dataframe(df.drop(columns=["id"]), use_container_width=True)
     
-    person_names = [r["الاسم"] for r in st.session_state.records]
-    selected_person = st.selectbox("اختر شخصاً للتعديل أو الحذف:", ["لا شيء"] + person_names)
+    # قائمة بأسماء الأشخاص مع الـ id الخاص بهم
+    person_options = {f"{r['الاسم']} (ID: {r['id']})": r['id'] for r in st.session_state.records}
+    selected_option = st.selectbox("اختر شخصاً للتعديل أو الحذف:", ["لا شيء"] + list(person_options.keys()))
 
-    if selected_person != "لا شيء":
-        person_data = next((r for r in st.session_state.records if r["الاسم"] == selected_person), None)
+    if selected_option != "لا شيء":
+        selected_id = person_options[selected_option]
+        person_data = next((r for r in st.session_state.records if r["id"] == selected_id), None)
         
         if person_data:
             st.markdown("### ✏️ تعديل بيانات الشخص المحدد")
@@ -212,18 +237,14 @@ if st.session_state.records:
                             months += 12
                         
                         total_days = (today - new_birth).days
+                        age_str = f"{years} سنة، {months} شهر، {days} يوم"
+                        birth_date_str = f"{new_y}-{new_m:02d}-{new_d:02d}"
                         
-                        for r in st.session_state.records:
-                            if r["الاسم"] == selected_person:
-                                r["الاسم"] = new_name
-                                r["تاريخ الميلاد"] = f"{new_y}-{new_m:02d}-{new_d:02d}"
-                                r["العمر"] = f"{years} سنة، {months} شهر، {days} يوم"
-                                r["إجمالي الأيام"] = total_days
-                                break
+                        # تحديث في قاعدة البيانات
+                        update_record(selected_id, new_name, birth_date_str, age_str, total_days)
                         
-                        # تحديث الكوكيز
-                        cookies["records"] = json.dumps(st.session_state.records)
-                        cookies.save()
+                        # تحديث القائمة في الجلسة
+                        st.session_state.records = get_user_records(st.session_state.username)
                         
                         st.success("تم التعديل بنجاح!")
                         st.rerun()
@@ -232,9 +253,10 @@ if st.session_state.records:
             
             with col_delete:
                 if st.button("🗑️ حذف الشخص", type="secondary"):
-                    st.session_state.records = [r for r in st.session_state.records if r["الاسم"] != selected_person]
-                    cookies["records"] = json.dumps(st.session_state.records)
-                    cookies.save()
+                    # حذف من قاعدة البيانات
+                    delete_record(selected_id)
+                    # تحديث القائمة في الجلسة
+                    st.session_state.records = get_user_records(st.session_state.username)
                     st.rerun()
 else:
     st.info("لا يوجد أشخاص في السجل حالياً. قم بإضافة شخص من الأعلى.")
