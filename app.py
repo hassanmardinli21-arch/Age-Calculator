@@ -3,36 +3,20 @@ from datetime import datetime
 import calendar
 import pandas as pd
 import json
-from streamlit_js import st_js_blocking
+from streamlit_cookies_manager import EncryptedCookieManager
 
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
 
-# --- دوال التخزين المحلي المتزامنة (Blocking) ---
-# هذه الدوال تجبر بايثون على الانتظار حتى يرد المتصفح بالقيمة
-def get_local_storage(key):
-    try:
-        # نستخدم JSON.parse لتحويل النص إلى كائن جافاسكريبت
-        result = st_js_blocking(f"return localStorage.getItem('{key}');")
-        if result:
-            return json.loads(result)
-        return None
-    except Exception:
-        return None
+# --- إعداد مدير الكوكيز (للدخول التلقائي وحفظ البيانات) ---
+# يجب أن يكون المفتاح سرياً وطويلاً
+cookies = EncryptedCookieManager(
+    prefix="age_calc_",
+    password="Hassan_Super_Secret_Password_123!@#"
+)
 
-def set_local_storage(key, value):
-    try:
-        json_value = json.dumps(value)
-        # نستخدم JSON.stringify لتحويل الكائن إلى نص قبل الحفظ
-        st_js_blocking(f"localStorage.setItem('{key}', JSON.stringify({json_value}));")
-    except Exception:
-        pass
-
-def delete_local_storage(key):
-    try:
-        st_js_blocking(f"localStorage.removeItem('{key}');")
-    except Exception:
-        pass
+if not cookies.ready():
+    st.stop()
 
 # --- قائمة المستخدمين ---
 USERS = {
@@ -47,18 +31,18 @@ if "username" not in st.session_state:
 if "records" not in st.session_state:
     st.session_state.records = []
 
-# --- محاولة قراءة اسم المستخدم من التخزين المحلي (تحدث مرة واحدة عند التحميل) ---
-if "app_initialized" not in st.session_state:
-    saved_username = get_local_storage("username")
-    if saved_username:
-        st.session_state.username = saved_username
-        # تحميل سجلات المستخدم المحفوظة
-        data_key = f"data_{saved_username}"
-        saved_records = get_local_storage(data_key)
+# --- محاولة استعادة الجلسة من الكوكيز عند بدء التشغيل ---
+if st.session_state.username is None:
+    saved_user = cookies.get("username")
+    if saved_user:
+        st.session_state.username = saved_user
+        # استعادة السجلات
+        saved_records = cookies.get("records")
         if saved_records:
-            st.session_state.records = saved_records
-    st.session_state.app_initialized = True
-    st.rerun() # إعادة تشغيل سريعة لتطبيق الحالة الجديدة
+            try:
+                st.session_state.records = json.loads(saved_records)
+            except:
+                st.session_state.records = []
 
 # --- شاشة الدخول ---
 if st.session_state.username is None:
@@ -80,16 +64,12 @@ if st.session_state.username is None:
                 if user_key in USERS and USERS[user_key] == password:
                     st.session_state.username = user_key
                     
-                    # تحميل البيانات القديمة إن وجدت
-                    data_key = f"data_{user_key}"
-                    saved_records = get_local_storage(data_key)
-                    if saved_records:
-                        st.session_state.records = saved_records
-                    else:
-                        st.session_state.records = []
-                    
+                    # حفظ في الكوكيز إذا اختار "تذكرني"
                     if remember:
-                        set_local_storage("username", user_key)
+                        cookies["username"] = user_key
+                        # لا توجد سجلات قديمة عند أول دخول
+                        cookies["records"] = json.dumps([])
+                        cookies.save()
                     
                     st.rerun()
                 else:
@@ -100,12 +80,13 @@ if st.session_state.username is None:
 # --- من هنا فصاعداً، المستخدم مسجل الدخول ---
 st.sidebar.success(f"مرحباً {st.session_state.username}")
 
-# زر تسجيل الخروج
+# زر تسجيل الخروج (يمسح الكوكيز)
 if st.sidebar.button("تسجيل الخروج"):
-    delete_local_storage("username")
+    cookies["username"] = ""
+    cookies["records"] = ""
+    cookies.save()
     st.session_state.username = None
     st.session_state.records = []
-    st.session_state.app_initialized = False # إعادة تهيئة عند الخروج
     st.rerun()
 
 # --- 🎨 لوحة الألوان في الشريط الجانبي ---
@@ -171,9 +152,9 @@ with st.container():
                         "إجمالي الأيام": total_days
                     })
                     
-                    # حفظ البيانات في التخزين المحلي
-                    data_key = f"data_{st.session_state.username}"
-                    set_local_storage(data_key, st.session_state.records)
+                    # حفظ البيانات في الكوكيز
+                    cookies["records"] = json.dumps(st.session_state.records)
+                    cookies.save()
                     
                     st.success(f"🎂 عمر **{person_name}**: {years} سنة، {months} شهر، {days} يوم")
                     st.info(f"📅 إجمالي الأيام: {total_days:,} يوم | ⏰ إجمالي الساعات: {total_days * 24:,} ساعة")
@@ -240,8 +221,9 @@ if st.session_state.records:
                                 r["إجمالي الأيام"] = total_days
                                 break
                         
-                        data_key = f"data_{st.session_state.username}"
-                        set_local_storage(data_key, st.session_state.records)
+                        # تحديث الكوكيز
+                        cookies["records"] = json.dumps(st.session_state.records)
+                        cookies.save()
                         
                         st.success("تم التعديل بنجاح!")
                         st.rerun()
@@ -251,8 +233,8 @@ if st.session_state.records:
             with col_delete:
                 if st.button("🗑️ حذف الشخص", type="secondary"):
                     st.session_state.records = [r for r in st.session_state.records if r["الاسم"] != selected_person]
-                    data_key = f"data_{st.session_state.username}"
-                    set_local_storage(data_key, st.session_state.records)
+                    cookies["records"] = json.dumps(st.session_state.records)
+                    cookies.save()
                     st.rerun()
 else:
     st.info("لا يوجد أشخاص في السجل حالياً. قم بإضافة شخص من الأعلى.")
