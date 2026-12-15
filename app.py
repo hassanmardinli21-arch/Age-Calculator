@@ -2,87 +2,93 @@ import streamlit as st
 from datetime import datetime
 import calendar
 import pandas as pd
-import sqlite3
-import json
-import os
+import psycopg2
+from psycopg2.extras import RealDictCursor
 
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
 
-# --- إعداد مسار قاعدة البيانات ليكون دائماً على Streamlit Cloud ---
-# استخدام مجلد /tmp يمنع مسح البيانات عند إعادة تشغيل التطبيق
-DB_PATH = "/tmp/age_data.db" if os.path.exists("/tmp") else "age_data.db"
+# --- الاتصال بقاعدة بيانات Neon (PostgreSQL) ---
+@st.cache_resource
+def get_connection():
+    return psycopg2.connect(st.secrets["DATABASE_URL"])
 
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    # جدول المستخدمين
-    c.execute('''CREATE TABLE IF NOT EXISTS users
-                 (username TEXT PRIMARY KEY, password TEXT)''')
-    # جدول السجلات
-    c.execute('''CREATE TABLE IF NOT EXISTS records
-                 (id INTEGER PRIMARY KEY AUTOINCREMENT,
-                  username TEXT,
-                  person_name TEXT,
-                  birth_date TEXT,
-                  age TEXT,
-                  total_days INTEGER)''')
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            username TEXT PRIMARY KEY,
+            password TEXT
+        );
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS records (
+            id SERIAL PRIMARY KEY,
+            username TEXT REFERENCES users(username) ON DELETE CASCADE,
+            person_name TEXT,
+            birth_date TEXT,
+            age TEXT,
+            total_days INTEGER
+        );
+    """)
     conn.commit()
-    conn.close()
+    cur.close()
 
 init_db()
 
-# --- دوال التعامل مع قاعدة البيانات ---
+# --- دوال قاعدة البيانات ---
 def check_user(username, password):
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("SELECT * FROM users WHERE username=? AND password=?", (username, password))
-    user = c.fetchone()
-    conn.close()
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM users WHERE username=%s AND password=%s", (username, password))
+    user = cur.fetchone()
+    cur.close()
     return user is not None
 
 def add_user(username, password):
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
+    conn = get_connection()
+    cur = conn.cursor()
     try:
-        c.execute("INSERT INTO users VALUES (?, ?)", (username, password))
+        cur.execute("INSERT INTO users (username, password) VALUES (%s, %s)", (username, password))
         conn.commit()
         return True
-    except sqlite3.IntegrityError:
+    except psycopg2.errors.UniqueViolation:
+        conn.rollback()
         return False
     finally:
-        conn.close()
+        cur.close()
 
 def get_user_records(username):
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("SELECT id, person_name, birth_date, age, total_days FROM records WHERE username=?", (username,))
-    rows = c.fetchall()
-    conn.close()
-    return [{"id": r[0], "الاسم": r[1], "تاريخ الميلاد": r[2], "العمر": r[3], "إجمالي الأيام": r[4]} for r in rows]
+    conn = get_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+    cur.execute("SELECT id, person_name, birth_date, age, total_days FROM records WHERE username=%s ORDER BY id", (username,))
+    rows = cur.fetchall()
+    cur.close()
+    return [{"id": r["id"], "الاسم": r["person_name"], "تاريخ الميلاد": r["birth_date"], "العمر": r["age"], "إجمالي الأيام": r["total_days"]} for r in rows]
 
 def add_record(username, person_name, birth_date, age, total_days):
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("INSERT INTO records (username, person_name, birth_date, age, total_days) VALUES (?, ?, ?, ?, ?)",
-              (username, person_name, birth_date, age, total_days))
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("INSERT INTO records (username, person_name, birth_date, age, total_days) VALUES (%s, %s, %s, %s, %s)",
+                (username, person_name, birth_date, age, total_days))
     conn.commit()
-    conn.close()
+    cur.close()
 
 def update_record(record_id, new_name, new_birth_date, new_age, new_total_days):
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("UPDATE records SET person_name=?, birth_date=?, age=?, total_days=? WHERE id=?",
-              (new_name, new_birth_date, new_age, new_total_days, record_id))
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("UPDATE records SET person_name=%s, birth_date=%s, age=%s, total_days=%s WHERE id=%s",
+                (new_name, new_birth_date, new_age, new_total_days, record_id))
     conn.commit()
-    conn.close()
+    cur.close()
 
 def delete_record(record_id):
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("DELETE FROM records WHERE id=?", (record_id,))
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM records WHERE id=%s", (record_id,))
     conn.commit()
-    conn.close()
+    cur.close()
 
 # --- تهيئة الجلسة ---
 if "username" not in st.session_state:
@@ -204,10 +210,7 @@ with st.container():
                     age_str = f"{years} سنة، {months} شهر، {days} يوم"
                     birth_date_str = f"{year}-{month:02d}-{day:02d}"
                     
-                    # حفظ في قاعدة البيانات
                     add_record(st.session_state.username, person_name, birth_date_str, age_str, total_days)
-                    
-                    # تحديث القائمة في الجلسة
                     st.session_state.records = get_user_records(st.session_state.username)
                     
                     st.success(f"🎂 عمر **{person_name}**: {age_str}")
@@ -223,10 +226,8 @@ st.subheader("📋 سجل الأشخاص المحفوظين")
 
 if st.session_state.records:
     df = pd.DataFrame(st.session_state.records)
-    # إخفاء عمود id من العرض
     st.dataframe(df.drop(columns=["id"]), use_container_width=True)
     
-    # قائمة بأسماء الأشخاص مع الـ id الخاص بهم
     person_options = {f"{r['الاسم']} (ID: {r['id']})": r['id'] for r in st.session_state.records}
     selected_option = st.selectbox("اختر شخصاً للتعديل أو الحذف:", ["لا شيء"] + list(person_options.keys()))
 
@@ -272,10 +273,7 @@ if st.session_state.records:
                         age_str = f"{years} سنة، {months} شهر، {days} يوم"
                         birth_date_str = f"{new_y}-{new_m:02d}-{new_d:02d}"
                         
-                        # تحديث في قاعدة البيانات
                         update_record(selected_id, new_name, birth_date_str, age_str, total_days)
-                        
-                        # تحديث القائمة في الجلسة
                         st.session_state.records = get_user_records(st.session_state.username)
                         
                         st.success("تم التعديل بنجاح!")
@@ -285,9 +283,7 @@ if st.session_state.records:
             
             with col_delete:
                 if st.button("🗑️ حذف الشخص", type="secondary"):
-                    # حذف من قاعدة البيانات
                     delete_record(selected_id)
-                    # تحديث القائمة في الجلسة
                     st.session_state.records = get_user_records(st.session_state.username)
                     st.rerun()
 else:
