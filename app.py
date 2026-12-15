@@ -9,13 +9,36 @@ import uuid
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
 
-# --- الاتصال بقاعدة بيانات Neon ---
+# --- الاتصال بقاعدة بيانات Neon (PostgreSQL) مع معالجة انقطاع الاتصال ---
 @st.cache_resource
 def get_connection():
-    return psycopg2.connect(st.secrets["DATABASE_URL"])
+    try:
+        conn = psycopg2.connect(
+            st.secrets["DATABASE_URL"],
+            keepalives=1,
+            keepalives_idle=30,
+            keepalives_interval=10,
+            keepalives_count=5
+        )
+        return conn
+    except Exception:
+        st.cache_resource.clear()
+        return psycopg2.connect(st.secrets["DATABASE_URL"])
+
+def ensure_connection():
+    """التحقق من أن الاتصال لا يزال فعالاً، وإعادة إنشائه إذا كان مغلقاً"""
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT 1")
+        cur.close()
+        return conn
+    except (psycopg2.InterfaceError, psycopg2.OperationalError):
+        st.cache_resource.clear()
+        return get_connection()
 
 def init_db():
-    conn = get_connection()
+    conn = ensure_connection()
     cur = conn.cursor()
     cur.execute("""
         CREATE TABLE IF NOT EXISTS users (
@@ -47,7 +70,7 @@ init_db()
 
 # --- دوال قاعدة البيانات ---
 def check_user(username, password):
-    conn = get_connection()
+    conn = ensure_connection()
     cur = conn.cursor()
     cur.execute("SELECT * FROM users WHERE username=%s AND password=%s", (username, password))
     user = cur.fetchone()
@@ -55,7 +78,7 @@ def check_user(username, password):
     return user is not None
 
 def add_user(username, password):
-    conn = get_connection()
+    conn = ensure_connection()
     cur = conn.cursor()
     try:
         cur.execute("INSERT INTO users (username, password) VALUES (%s, %s)", (username, password))
@@ -68,7 +91,7 @@ def add_user(username, password):
         cur.close()
 
 def get_user_records(username):
-    conn = get_connection()
+    conn = ensure_connection()
     cur = conn.cursor(cursor_factory=RealDictCursor)
     cur.execute("SELECT id, person_name, birth_date, age, total_days FROM records WHERE username=%s ORDER BY id", (username,))
     rows = cur.fetchall()
@@ -76,7 +99,7 @@ def get_user_records(username):
     return [{"id": r["id"], "الاسم": r["person_name"], "تاريخ الميلاد": r["birth_date"], "العمر": r["age"], "إجمالي الأيام": r["total_days"]} for r in rows]
 
 def add_record(username, person_name, birth_date, age, total_days):
-    conn = get_connection()
+    conn = ensure_connection()
     cur = conn.cursor()
     cur.execute("INSERT INTO records (username, person_name, birth_date, age, total_days) VALUES (%s, %s, %s, %s, %s)",
                 (username, person_name, birth_date, age, total_days))
@@ -84,7 +107,7 @@ def add_record(username, person_name, birth_date, age, total_days):
     cur.close()
 
 def update_record(record_id, new_name, new_birth_date, new_age, new_total_days):
-    conn = get_connection()
+    conn = ensure_connection()
     cur = conn.cursor()
     cur.execute("UPDATE records SET person_name=%s, birth_date=%s, age=%s, total_days=%s WHERE id=%s",
                 (new_name, new_birth_date, new_age, new_total_days, record_id))
@@ -92,7 +115,7 @@ def update_record(record_id, new_name, new_birth_date, new_age, new_total_days):
     cur.close()
 
 def delete_record(record_id):
-    conn = get_connection()
+    conn = ensure_connection()
     cur = conn.cursor()
     cur.execute("DELETE FROM records WHERE id=%s", (record_id,))
     conn.commit()
@@ -100,9 +123,8 @@ def delete_record(record_id):
 
 # --- دوال الجلسات (Sessions) ---
 def create_session(username):
-    """إنشاء معرّف جلسة جديد وحفظه في قاعدة البيانات"""
     session_id = str(uuid.uuid4())
-    conn = get_connection()
+    conn = ensure_connection()
     cur = conn.cursor()
     cur.execute("INSERT INTO sessions (session_id, username) VALUES (%s, %s)", (session_id, username))
     conn.commit()
@@ -110,10 +132,9 @@ def create_session(username):
     return session_id
 
 def get_session_username(session_id):
-    """جلب اسم المستخدم من معرّف الجلسة"""
     if not session_id:
         return None
-    conn = get_connection()
+    conn = ensure_connection()
     cur = conn.cursor()
     cur.execute("SELECT username FROM sessions WHERE session_id=%s", (session_id,))
     row = cur.fetchone()
@@ -121,10 +142,9 @@ def get_session_username(session_id):
     return row[0] if row else None
 
 def delete_session(session_id):
-    """حذف الجلسة عند تسجيل الخروج"""
     if not session_id:
         return
-    conn = get_connection()
+    conn = ensure_connection()
     cur = conn.cursor()
     cur.execute("DELETE FROM sessions WHERE session_id=%s", (session_id,))
     conn.commit()
@@ -148,7 +168,6 @@ if st.session_state.username is None:
             st.session_state.session_id = sid
             st.session_state.records = get_user_records(username)
         else:
-            # معرّف جلسة غير صالح، احذفه من الرابط
             st.query_params.clear()
 
 # --- شاشة الدخول والتسجيل ---
@@ -172,7 +191,6 @@ if st.session_state.username is None:
                     if check_user(user_key, password):
                         st.session_state.username = user_key
                         st.session_state.records = get_user_records(user_key)
-                        # إنشاء جلسة جديدة ووضعها في الرابط
                         sid = create_session(user_key)
                         st.session_state.session_id = sid
                         st.query_params["sid"] = sid
