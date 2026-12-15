@@ -4,11 +4,12 @@ import calendar
 import pandas as pd
 import psycopg2
 from psycopg2.extras import RealDictCursor
+import uuid
 
 # إعداد الصفحة
 st.set_page_config(page_title="حاسبة العمر المتقدمة", page_icon="🎂", layout="wide")
 
-# --- الاتصال بقاعدة بيانات Neon (PostgreSQL) ---
+# --- الاتصال بقاعدة بيانات Neon ---
 @st.cache_resource
 def get_connection():
     return psycopg2.connect(st.secrets["DATABASE_URL"])
@@ -30,6 +31,13 @@ def init_db():
             birth_date TEXT,
             age TEXT,
             total_days INTEGER
+        );
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS sessions (
+            session_id TEXT PRIMARY KEY,
+            username TEXT REFERENCES users(username) ON DELETE CASCADE,
+            created_at TIMESTAMP DEFAULT NOW()
         );
     """)
     conn.commit()
@@ -90,11 +98,58 @@ def delete_record(record_id):
     conn.commit()
     cur.close()
 
+# --- دوال الجلسات (Sessions) ---
+def create_session(username):
+    """إنشاء معرّف جلسة جديد وحفظه في قاعدة البيانات"""
+    session_id = str(uuid.uuid4())
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("INSERT INTO sessions (session_id, username) VALUES (%s, %s)", (session_id, username))
+    conn.commit()
+    cur.close()
+    return session_id
+
+def get_session_username(session_id):
+    """جلب اسم المستخدم من معرّف الجلسة"""
+    if not session_id:
+        return None
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT username FROM sessions WHERE session_id=%s", (session_id,))
+    row = cur.fetchone()
+    cur.close()
+    return row[0] if row else None
+
+def delete_session(session_id):
+    """حذف الجلسة عند تسجيل الخروج"""
+    if not session_id:
+        return
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM sessions WHERE session_id=%s", (session_id,))
+    conn.commit()
+    cur.close()
+
 # --- تهيئة الجلسة ---
 if "username" not in st.session_state:
     st.session_state.username = None
 if "records" not in st.session_state:
     st.session_state.records = []
+if "session_id" not in st.session_state:
+    st.session_state.session_id = None
+
+# --- محاولة استعادة الجلسة من الرابط (query_params) ---
+if st.session_state.username is None:
+    sid = st.query_params.get("sid")
+    if sid:
+        username = get_session_username(sid)
+        if username:
+            st.session_state.username = username
+            st.session_state.session_id = sid
+            st.session_state.records = get_user_records(username)
+        else:
+            # معرّف جلسة غير صالح، احذفه من الرابط
+            st.query_params.clear()
 
 # --- شاشة الدخول والتسجيل ---
 if st.session_state.username is None:
@@ -117,6 +172,10 @@ if st.session_state.username is None:
                     if check_user(user_key, password):
                         st.session_state.username = user_key
                         st.session_state.records = get_user_records(user_key)
+                        # إنشاء جلسة جديدة ووضعها في الرابط
+                        sid = create_session(user_key)
+                        st.session_state.session_id = sid
+                        st.query_params["sid"] = sid
                         st.rerun()
                     else:
                         st.error("اسم المستخدم أو كلمة المرور غير صحيحة.")
@@ -148,8 +207,11 @@ st.sidebar.success(f"مرحباً {st.session_state.username}")
 
 # زر تسجيل الخروج
 if st.sidebar.button("تسجيل الخروج"):
+    delete_session(st.session_state.session_id)
     st.session_state.username = None
     st.session_state.records = []
+    st.session_state.session_id = None
+    st.query_params.clear()
     st.rerun()
 
 # --- 🎨 لوحة الألوان في الشريط الجانبي ---
